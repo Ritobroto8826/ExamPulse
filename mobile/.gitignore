@@ -6,4 +6,3 @@ icons/
 release.keystore
 *.b64.txt
 release-keystore-password.txt
-SECRETS-SETUP.txt
