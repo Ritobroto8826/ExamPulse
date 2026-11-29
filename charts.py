@@ -156,25 +156,45 @@ def area_trend_chart(df: pd.DataFrame, subject: str, benchmark: float | None,
     return fig
 
 
+def _label_on_bar(bar_color: str) -> str:
+    """White or near-black — whichever contrasts best with a bar colour.
+
+    Bars are teal (peers) or violet (you) in both themes; picking per bar
+    keeps inside-bar names at >=6:1 instead of one fixed colour failing
+    against one of the two bar colours.
+    """
+    h = bar_color.lstrip("#")
+    rgb = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    chan = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+    lum = 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2]
+    white = 1.05 / (lum + 0.05)
+    near_black = (lum + 0.05) / (0.0113 + 0.05)  # #16142B luminance
+    return "#FFFFFF" if white >= near_black else "#16142B"
+
+
 def student_comparison_chart(summary: pd.DataFrame, student_id: int,
                              theme: str = "light") -> go.Figure:
-    """Ranked horizontal bars. Names live in the y-axis gutter — never on the
-    bars — in full-contrast ink so they stay readable in both themes."""
+    """Ranked horizontal bars. Names sit INSIDE their bars in auto-contrast
+    text (white/near-black picked per bar); scores stay outside the ends."""
     p = palette(theme)
     d = summary.dropna(subset=["score"]).sort_values(
         ["score", "student_name", "student_id"], ascending=[False, True, True]
     ).copy()
     ids = [f"student-{sid}" for sid in d["student_id"]]
-    tick_labels = [
-        f"{r.student_name} · {r.batch}"
+    inside_labels = [
+        r.student_name + (" (You)" if r.student_id == student_id else "")
+        for r in d.itertuples()
+    ]
+    hover_labels = [
+        escape(f"{r.student_name} · {r.batch}")
         + (" (You)" if r.student_id == student_id else "")
         for r in d.itertuples()
     ]
-    hover_labels = [escape(label) for label in tick_labels]
+    bar_colors = [p["accent"] if sid == student_id else p["peer"]
+                  for sid in d["student_id"]]
     fig = go.Figure(go.Bar(
         x=d["score"], y=ids, orientation="h",
-        marker_color=[p["accent"] if sid == student_id else p["peer"]
-                      for sid in d["student_id"]],
+        marker_color=bar_colors,
         text=[f"{score:.1f}%" for score in d["score"]],
         textposition="outside", textfont=dict(size=11, color=p["ink"]), cliponaxis=False,
         customdata=hover_labels,
@@ -184,8 +204,7 @@ def student_comparison_chart(summary: pd.DataFrame, student_id: int,
     fig.update_yaxes(
         type="category", range=None, autorange="reversed",
         categoryorder="array", categoryarray=ids,
-        showticklabels=True, tickvals=ids, ticktext=tick_labels, ticksuffix=None,
-        tickfont=dict(size=11, color=p["ink"]),
+        showticklabels=False, tickvals=None, ticktext=None, ticksuffix=None,
         showgrid=False, showline=False, title=None,
     )
     fig.update_xaxes(
@@ -193,5 +212,11 @@ def student_comparison_chart(summary: pd.DataFrame, student_id: int,
         tickvals=[0, 25, 50, 75, 100], ticksuffix="%",
         showgrid=True, gridcolor=p["grid"], showline=False,
     )
-    fig.update_layout(margin=dict(l=5, r=5, t=30, b=25), bargap=.64)
+    fig.update_layout(margin=dict(l=5, r=5, t=30, b=25), bargap=.55)
+    for ident, name, bar_color in zip(ids, inside_labels, bar_colors):
+        fig.add_annotation(
+            x=1.6, y=ident, xref="x", yref="y", text=name,
+            showarrow=False, xanchor="left", valign="middle",
+            font=dict(size=11, color=_label_on_bar(bar_color)),
+        )
     return fig
