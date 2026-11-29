@@ -3,8 +3,38 @@ import unittest
 
 import pandas as pd
 
-from charts import score_bar_chart
+from charts import score_bar_chart, student_comparison_chart
 from theme import palette
+
+
+class StudentComparisonLabelTests(unittest.TestCase):
+    def test_names_are_axis_labels_in_full_contrast_ink(self):
+        # Regression: names were plot annotations floating on the bar tops,
+        # where muted-on-teal (~2.5:1) swallowed them. They must render as
+        # y-axis gutter labels in full-contrast ink, with no annotations left
+        # to land on a bar.
+        df = pd.DataFrame([
+            {"student_id": 1, "student_name": "Asha Verma",
+             "batch": "Class X", "score": 92.5},
+            {"student_id": 2, "student_name": "Rohit Sen",
+             "batch": "Class X", "score": 74.0},
+        ])
+        for theme in ("light", "dark"):
+            fig = student_comparison_chart(df, student_id=2, theme=theme)
+            p = palette(theme)
+            yaxis = fig.layout.yaxis
+            self.assertTrue(yaxis.showticklabels, f"{theme}: names must show")
+            self.assertEqual(list(yaxis.tickvals),
+                             ["student-1", "student-2"], theme)
+            self.assertEqual(
+                list(yaxis.ticktext),
+                ["Asha Verma · Class X", "Rohit Sen · Class X (You)"],
+                theme,
+            )
+            self.assertEqual(yaxis.tickfont.color.upper(), p["ink"].upper(),
+                             f"{theme}: names must use full-contrast ink")
+            self.assertFalse(fig.layout.annotations,
+                             f"{theme}: no floating annotations on the bars")
 
 
 class ScoreBarColorTests(unittest.TestCase):

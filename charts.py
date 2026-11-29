@@ -158,31 +158,34 @@ def area_trend_chart(df: pd.DataFrame, subject: str, benchmark: float | None,
 
 def student_comparison_chart(summary: pd.DataFrame, student_id: int,
                              theme: str = "light") -> go.Figure:
-    """Ranked horizontal bars. Explicit marks stay legible even on tiny bars."""
+    """Ranked horizontal bars. Names live in the y-axis gutter — never on the
+    bars — in full-contrast ink so they stay readable in both themes."""
     p = palette(theme)
     d = summary.dropna(subset=["score"]).sort_values(
         ["score", "student_name", "student_id"], ascending=[False, True, True]
     ).copy()
     ids = [f"student-{sid}" for sid in d["student_id"]]
-    labels = [
-        escape(f"{r.student_name} · {r.batch}")
+    tick_labels = [
+        f"{r.student_name} · {r.batch}"
         + (" (You)" if r.student_id == student_id else "")
         for r in d.itertuples()
     ]
+    hover_labels = [escape(label) for label in tick_labels]
     fig = go.Figure(go.Bar(
         x=d["score"], y=ids, orientation="h",
         marker_color=[p["accent"] if sid == student_id else p["peer"]
                       for sid in d["student_id"]],
         text=[f"{score:.1f}%" for score in d["score"]],
         textposition="outside", textfont=dict(size=11, color=p["ink"]), cliponaxis=False,
-        customdata=labels,
+        customdata=hover_labels,
         hovertemplate="%{customdata}<br><b>%{x:.1f}%</b><extra></extra>",
     ))
     fig = _base(fig, height=max(340, 54 * len(d) + 85), theme=theme)
     fig.update_yaxes(
         type="category", range=None, autorange="reversed",
         categoryorder="array", categoryarray=ids,
-        showticklabels=False, tickvals=None, ticktext=None, ticksuffix=None,
+        showticklabels=True, tickvals=ids, ticktext=tick_labels, ticksuffix=None,
+        tickfont=dict(size=11, color=p["ink"]),
         showgrid=False, showline=False, title=None,
     )
     fig.update_xaxes(
@@ -191,10 +194,4 @@ def student_comparison_chart(summary: pd.DataFrame, student_id: int,
         showgrid=True, gridcolor=p["grid"], showline=False,
     )
     fig.update_layout(margin=dict(l=5, r=5, t=30, b=25), bargap=.64)
-    for ident, label in zip(ids, labels):
-        fig.add_annotation(
-            x=0, y=ident, xref="x", yref="y", text=label,
-            showarrow=False, xanchor="left", yshift=20,
-            font=dict(size=11, color=p["ink"] if " (You)" in label else p["muted"]),
-        )
     return fig
