@@ -92,6 +92,16 @@ class MobileLayoutTests(unittest.TestCase):
         self.assertIn('[data-testid="stTabs"] button { min-height:44px', joined)
         self.assertIn('input[type="text"]', joined)
 
+    def test_enter_to_submit_hint_is_hidden_on_phones(self):
+        # Phones have no Enter key, so Streamlit's focused-input instruction
+        # ("Press Enter to submit form" under the login email field) is
+        # meaningless clutter on mobile and must be suppressed there.
+        joined = "\n".join(self._mobile_blocks())
+        self.assertIn(
+            '[data-testid="InputInstructions"] { display:none !important; }',
+            joined,
+        )
+
     def test_mobile_spacing_is_tighter_than_desktop(self):
         # Bottom padding must clear the fixed tab bar *and* the iOS home
         # indicator, so the last line of content is never covered.

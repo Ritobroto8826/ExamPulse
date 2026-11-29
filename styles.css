@@ -239,6 +239,9 @@ section[data-testid="stMain"]:has(.login-hero) [data-testid="stAlert"] { max-wid
   .card-title { font-size:14px; }.card-sub { font-size:11px; }
   input,select,textarea { font-size:16px !important; }
   input[type="text"],input[type="password"],input[type="email"],input[type="number"],input[type="search"] { min-height:44px; }
+  /* Phones have no Enter key: Streamlit's "Press Enter to submit form"
+     instruction (seen under the login email field) is pure noise here. */
+  [data-testid="InputInstructions"] { display:none !important; }
   [data-testid="stButton"] button,[data-testid="stFormSubmitButton"] button,
   [data-testid="stDownloadButton"] button,[data-testid="stExpandSidebarButton"] { min-height:44px;min-width:44px; }
   [data-testid="stRadioOption"] { min-height:44px !important; }
