@@ -7,12 +7,24 @@ from charts import score_bar_chart, student_comparison_chart
 from theme import palette
 
 
+def _contrast(a: str, b: str) -> float:
+    """WCAG contrast ratio between two hex colours."""
+    def lum(h: str) -> float:
+        h = h.lstrip("#")
+        vals = [int(h[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+        vals = [v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+                for v in vals]
+        return 0.2126 * vals[0] + 0.7152 * vals[1] + 0.0722 * vals[2]
+
+    hi, lo = sorted((lum(a), lum(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 class StudentComparisonLabelTests(unittest.TestCase):
-    def test_names_are_axis_labels_in_full_contrast_ink(self):
-        # Regression: names were plot annotations floating on the bar tops,
-        # where muted-on-teal (~2.5:1) swallowed them. They must render as
-        # y-axis gutter labels in full-contrast ink, with no annotations left
-        # to land on a bar.
+    def test_names_sit_inside_bars_with_auto_contrast_text(self):
+        # Names render INSIDE their bars (owner request) in per-bar
+        # auto-contrast text — the original bug was low-contrast text
+        # against the bar colour, so lock the ratio at >= 4.5:1.
         df = pd.DataFrame([
             {"student_id": 1, "student_name": "Asha Verma",
              "batch": "Class X", "score": 92.5},
@@ -21,20 +33,26 @@ class StudentComparisonLabelTests(unittest.TestCase):
         ])
         for theme in ("light", "dark"):
             fig = student_comparison_chart(df, student_id=2, theme=theme)
-            p = palette(theme)
             yaxis = fig.layout.yaxis
-            self.assertTrue(yaxis.showticklabels, f"{theme}: names must show")
-            self.assertEqual(list(yaxis.tickvals),
+            self.assertFalse(yaxis.showticklabels,
+                             f"{theme}: names moved into the bars, not the gutter")
+            anns = list(fig.layout.annotations or [])
+            self.assertEqual(len(anns), 2, f"{theme}: one label per bar")
+            self.assertEqual([a.text for a in anns],
+                             ["Asha Verma", "Rohit Sen (You)"], theme)
+            self.assertEqual([a.y for a in anns],
                              ["student-1", "student-2"], theme)
-            self.assertEqual(
-                list(yaxis.ticktext),
-                ["Asha Verma · Class X", "Rohit Sen · Class X (You)"],
-                theme,
-            )
-            self.assertEqual(yaxis.tickfont.color.upper(), p["ink"].upper(),
-                             f"{theme}: names must use full-contrast ink")
-            self.assertFalse(fig.layout.annotations,
-                             f"{theme}: no floating annotations on the bars")
+            bar_colors = list(fig.data[0].marker.color)
+            for ann, bar in zip(anns, bar_colors):
+                self.assertEqual(ann.valign, "middle", theme)
+                self.assertGreaterEqual(ann.x, 0, theme)
+                self.assertLess(ann.x, 5, f"{theme}: label starts inside the bar")
+                self.assertGreaterEqual(
+                    _contrast(ann.font.color, bar), 4.5,
+                    f"{theme}: {ann.font.color} on {bar} must stay readable",
+                )
+            # Hover still carries the batch context.
+            self.assertIn("Class X", fig.data[0].customdata[0], theme)
 
 
 class ScoreBarColorTests(unittest.TestCase):
