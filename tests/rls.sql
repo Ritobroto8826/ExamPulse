@@ -171,5 +171,18 @@ reset role;
 -- migration recreates upcoming_tests without this view, dashboards fail.
 select id, title, test_date, topic, notes, subject, class_level
   from public.schedule_details limit 1;
+-- Class history foundation: session boundary (1 April) + row security.
+select public.test_assert(public.academic_year(date '2026-03-31') = '2025-26',
+  '31 March ends the session');
+select public.test_assert(public.academic_year(date '2026-04-01') = '2026-27',
+  '1 April starts the new session');
+select public.test_assert(public.academic_year(date '2027-01-01') = '2026-27',
+  'January stays in its April-March session');
+select public.test_assert(
+  (select relrowsecurity from pg_class where oid = 'public.student_class_history'::regclass),
+  'class history has row security');
+select public.test_assert(
+  (select count(*) = 0 from pg_policies where tablename = 'promotions' and cmd = 'INSERT'),
+  'promotion markers are written only by the promote function');
 rollback;
 \echo ALL POSTGRESQL RLS TESTS PASSED

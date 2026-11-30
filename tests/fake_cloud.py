@@ -19,6 +19,7 @@ class FakeCloud:
         self.tokens = {"token-" + p["id"]: p["id"] for p in self.people.values()}
         self.profiles = [{"id": TEACHER_ID, "role": "teacher", "display_name": "Test Teacher", "student_id": None, "active": True}]
         self.students, self.scores, self.exams, self.schedule = [], [], [], []
+        self.history, self.promotions = [], []
         self.subjects, self.topics = [], []
         subject_names = list(next(iter(CURRICULUM.values())))
         for sid, name in enumerate(subject_names, 1):
@@ -104,6 +105,17 @@ class FakeCloud:
                 rows = [dict(s) for s in self.students if teacher or s["id"] == person["student_id"]]
             elif table == "student_access":
                 rows = [{**s, "active": next(p["active"] for p in self.profiles if p["student_id"] == s["id"])} for s in self.students] if teacher else []
+            elif table == "student_class_history":
+                if method == "POST":
+                    if not teacher: return ok({}, 403)
+                    self.history.append({"id": len(self.history) + 1,
+                                         "recorded_date": date.today().isoformat(), **body})
+                    return httpx.Response(201)
+                own = (person or {}).get("student_id")
+                rows = [dict(h) for h in self.history
+                        if teacher or h["student_id"] == own]
+            elif table == "promotions":
+                rows = [dict(p) for p in self.promotions] if teacher else []
             elif table == "subjects": rows = self.subjects
             elif table == "topics": rows = self.topics
             elif table == "exams":

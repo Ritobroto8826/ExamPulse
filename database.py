@@ -76,6 +76,9 @@ def invite_student(name: str, batch: str, email: str, class_level: int) -> None:
     level = _validate_class_level(class_level)
     auth.client().request("POST", "/functions/v1/manage-students",
                           body={"name": name, "batch": batch, "email": email, "class_level": level})
+    created = auth.client().rows("students", {"select": "id", "email": f"eq.{email}"})
+    if created:
+        record_class_history(int(created[0]["id"]), level)
     invalidate_cache()
 
 
@@ -84,8 +87,32 @@ def set_student_active(student_id: int, active: bool) -> None:
     invalidate_cache()
 
 
+def record_class_history(student_id: int, class_level: int) -> None:
+    """Gap-fill the class the student held at the start of this academic year.
+
+    Never overwrites an existing row: an invite or a promotion already wrote
+    the truthful start-of-year record, and mid-year edits must not rewrite it.
+    """
+    year = academic_year()
+    existing = auth.client().rows(
+        "student_class_history",
+        {"select": "id", "student_id": f"eq.{int(student_id)}",
+         "academic_year": f"eq.{year}"})
+    if existing:
+        return
+    auth.client().rest("POST", "student_class_history",
+                       body={"student_id": int(student_id),
+                             "class_level": int(class_level),
+                             "academic_year": year})
+
+
 def set_student_class(student_id: int, class_level: int) -> None:
     level = _validate_class_level(class_level)
+    current = auth.client().rows("students",
+                                 {"select": "class_level", "id": f"eq.{int(student_id)}"})
+    if current:
+        # Record the class they held until today (gap-fill only).
+        record_class_history(int(student_id), int(current[0]["class_level"]))
     auth.client().rest("PATCH", "students", params={"id": f"eq.{int(student_id)}"},
                        body={"class_level": level})
     invalidate_cache()
@@ -114,6 +141,25 @@ def students_joined_since(days: int) -> int:
         cutoff = (date.today() - timedelta(days=days)).isoformat()
         return len(auth.client().rows("students", {"select": "id", "joined_date": f"gte.{cutoff}"}))
     return _cached(f"students_joined_since:{int(days)}", fetch)
+
+
+# Owner decision: the academic year runs 1 April -> 31 March.
+SESSION_START = (4, 1)
+
+
+def academic_year(when: date | None = None) -> str:
+    """'2026-27' for dates from 1 April 2026 to 31 March 2027 (inclusive)."""
+    when = when or date.today()
+    if (when.month, when.day) >= SESSION_START:
+        return f"{when.year}-{str(when.year + 1)[2:]}"
+    return f"{when.year - 1}-{str(when.year)[2:]}"
+
+
+def year_bounds(label: str) -> tuple[date, date]:
+    """Half-open [start, end) bounds of an academic-year label, e.g. '2026-27'."""
+    start_year = int(label[:4])
+    return (date(start_year, *SESSION_START),
+            date(start_year + 1, *SESSION_START))
 
 
 def list_subjects() -> list[dict]:
