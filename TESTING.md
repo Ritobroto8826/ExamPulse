@@ -64,6 +64,7 @@ cat tests/local_bootstrap.sql \
     supabase/migrations/202611270002_schedule_view.sql \
     supabase/migrations/202611270003_delete_exam.sql \
     supabase/migrations/202611290001_class_history.sql \
+    supabase/migrations/202611290002_promote.sql \
     tests/rls.sql | psql -X -v ON_ERROR_STOP=1 exampulse_security_test
 ```
 

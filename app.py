@@ -701,6 +701,28 @@ def render_students_page(df: pd.DataFrame) -> None:
                         f"{class_label(edit_class)}. Score entry uses the new "
                         "class's chapters from the next save."
                     )
+            st.caption(f"Academic year {database.academic_year()} · session starts 1 April")
+            st.checkbox(
+                "I understand: one promotion run per academic year; "
+                "Class 10 students graduate (sign-in disabled, marks kept).",
+                key="promote_ack",
+            )
+            if st.button("Promote all students", key="promote_all_btn",
+                         disabled=not st.session_state.get("promote_ack")):
+                try:
+                    result = database.promote_all_students()
+                except CloudError as error:
+                    st.error(str(error))
+                else:
+                    if result.get("promoted"):
+                        st.toast(
+                            f"✅ {result.get('moved', 0)} promoted · "
+                            f"{result.get('graduated', 0)} graduated"
+                        )
+                        st.rerun()
+                    else:
+                        st.warning(result.get(
+                            "reason", "Students have already been promoted this year."))
         else:
             st.info("No student accounts yet. Invite your first student above.")
 
