@@ -441,6 +441,24 @@ def render_mobile_nav(user: dict) -> None:
                  page, page.partition(" ")[2]))
 
 
+def _year_options(years: list[str]) -> list[str]:
+    options = ["All years", *years]
+    current = database.academic_year()
+    if current not in years:
+        options.insert(1, current)
+    return options
+
+
+def _sync_year(key: str, options: list[str]) -> str:
+    """Session-state year filter; synced before the widget renders so an
+    empty year still shows the selector to recover from."""
+    current = database.academic_year()
+    default = current if current in options else "All years"
+    if st.session_state.get(key) not in options:
+        st.session_state[key] = default
+    return str(st.session_state[key])
+
+
 def render_dashboard(df: pd.DataFrame, role: str, student_id: int | None = None,
                      subtitle: str | None = None) -> None:
     if role == "student":
@@ -448,6 +466,10 @@ def render_dashboard(df: pd.DataFrame, role: str, student_id: int | None = None,
     if df.empty:
         st.info("No scores recorded yet — add a score to get started.")
         return
+
+    options = _year_options(database.academic_years_in(df))
+    year = _sync_year("dash_year", options)
+    df = database.filter_by_year(df, year)
 
     threshold = int(st.session_state.get("threshold", 70))
 
@@ -459,7 +481,15 @@ def render_dashboard(df: pd.DataFrame, role: str, student_id: int | None = None,
             )
         else:
             subtitle = "Your personal exam analytics"
+        if year != "All years":
+            subtitle = f"{subtitle} · {year}"
     st.markdown(page_head("Dashboard", subtitle), unsafe_allow_html=True)
+    if len(options) > 1:
+        st.selectbox("Academic year", options, key="dash_year")
+    if df.empty:
+        st.info(f"No scores recorded in academic year {year} — "
+                "pick another year above.")
+        return
 
     # ---- KPI row ----
     st.markdown(kpi_row(build_kpi_cards(df, role, threshold)),
@@ -1422,14 +1452,25 @@ def render_schedule_page(role: str, df: pd.DataFrame,
 def render_my_progress(df: pd.DataFrame, user: dict) -> None:
     threshold = int(st.session_state.get("threshold", 70))
     sdf = df[df["student_id"] == user["student_id"]].copy()
-    st.markdown(page_head(
-        "My Progress",
-        f"Personal trends, subject breakdown and weak-area plan · "
-        f"{user.get('batch', '')}",
-    ), unsafe_allow_html=True)
-
+    head = ("My Progress",
+            f"Personal trends, subject breakdown and weak-area plan · "
+            f"{user.get('batch', '')}")
     if sdf.empty:
+        st.markdown(page_head(*head), unsafe_allow_html=True)
         st.info("No scores recorded for you yet.")
+        return
+
+    options = _year_options(database.academic_years_in(sdf))
+    year = _sync_year("mp_year", options)
+    sdf = database.filter_by_year(sdf, year)
+
+    subtitle = head[1] + (f" · {year}" if year != "All years" else "")
+    st.markdown(page_head(head[0], subtitle), unsafe_allow_html=True)
+    if len(options) > 1:
+        st.selectbox("Academic year", options, key="mp_year")
+    if sdf.empty:
+        st.info(f"No scores recorded in academic year {year} — "
+                "pick another year above.")
         return
 
     st.markdown(kpi_row(build_kpi_cards(sdf, "student", threshold)),

@@ -173,6 +173,23 @@ def year_bounds(label: str) -> tuple[date, date]:
             date(start_year + 1, *SESSION_START))
 
 
+def academic_years_in(df: pd.DataFrame) -> list[str]:
+    """Distinct academic years present in a scores frame, newest first."""
+    if df.empty or "exam_date" not in df.columns:
+        return []
+    dates = pd.to_datetime(df["exam_date"], errors="coerce").dropna()
+    return sorted({academic_year(d.date()) for d in dates}, reverse=True)
+
+
+def filter_by_year(df: pd.DataFrame, label: str) -> pd.DataFrame:
+    """Rows whose exam falls in the academic year; 'All years' passes through."""
+    if label == "All years" or df.empty or "exam_date" not in df.columns:
+        return df
+    start, end = year_bounds(label)
+    dates = pd.to_datetime(df["exam_date"], errors="coerce")
+    return df[(dates >= pd.Timestamp(start)) & (dates < pd.Timestamp(end))].copy()
+
+
 def list_subjects() -> list[dict]:
     return _cached("list_subjects", lambda: auth.client().rows(
         "subjects", {"select": "id,name", "order": "position"}))
