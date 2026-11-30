@@ -25,7 +25,11 @@ function setup(role = "teacher", active = true, validJwt = true, rateLimited = f
       if (validJwt) data = { id: teacherId, email: "staff@example.test", aud: "authenticated", app_metadata: {}, user_metadata: { role: "teacher" } };
       else { data = { message: "invalid token" }; status = 401; }
     } else if (path === "/rest/v1/profiles") {
-      data = { role, active };
+      data = { role, active, id: teacherId };
+    } else if (path === "/rest/v1/scores" || path === "/rest/v1/students") {
+      status = 204;
+    } else if (path.startsWith("/auth/v1/admin/users/")) {
+      data = { id: teacherId };
     } else if (path === "/rest/v1/rpc/claim_invitation") {
       if (rateLimited) { data = { message: "limit" }; status = 400; }
       else status = 204;
@@ -91,5 +95,34 @@ Deno.test("active teacher invitation provisions a student without returning keys
     const text = await response.text();
     assert(!text.includes("unit-test-service")); assert(!text.includes("unit-user-jwt"));
     assert(calls.includes("/rest/v1/rpc/provision_student"));
+  } finally { globalThis.fetch = originalFetch; }
+});
+Deno.test("teacher delete removes marks, account and student in that order", async () => {
+  const calls = setup();
+  try {
+    const response = await handleRequest(request("Bearer unit-user-jwt", { action: "delete", student_id: 42 }));
+    assert(response.status === 200, `Expected 200, got ${response.status}`);
+    assert(calls.indexOf("/rest/v1/scores") !== -1);
+    assert(calls.some((p) => p.startsWith("/auth/v1/admin/users/")));
+    assert(calls.indexOf("/rest/v1/students") !== -1);
+    assert(calls.indexOf("/rest/v1/scores") < calls.indexOf("/rest/v1/students"));
+    const text = await response.text();
+    assert(!text.includes("unit-test-service")); assert(!text.includes("unit-user-jwt"));
+  } finally { globalThis.fetch = originalFetch; }
+});
+Deno.test("delete with a missing id is rejected before any provider call", async () => {
+  const calls = setup();
+  try {
+    const response = await handleRequest(request("Bearer unit-user-jwt", { action: "delete", student_id: "nope" }));
+    assert(response.status === 400);
+    assert(!calls.includes("/rest/v1/scores"));
+  } finally { globalThis.fetch = originalFetch; }
+});
+Deno.test("student cannot delete a classmate", async () => {
+  const calls = setup("student");
+  try {
+    const response = await handleRequest(request("Bearer unit-user-jwt", { action: "delete", student_id: 42 }));
+    assert(response.status === 403);
+    assert(!calls.includes("/rest/v1/scores"));
   } finally { globalThis.fetch = originalFetch; }
 });

@@ -82,6 +82,23 @@ class FakeCloud:
         if path == "/functions/v1/manage-students":
             if not teacher:
                 return ok({}, 403)
+            if body.get("action") == "delete":
+                sid = int(body.get("student_id") or 0)
+                target = next((s for s in self.students if s["id"] == sid), None)
+                if not target:
+                    return ok({}, 404)
+                self.scores[:] = [m for m in self.scores if m["student_id"] != sid]
+                self.history[:] = [h for h in self.history if h["student_id"] != sid]
+                prof = next((p for p in self.profiles if p["student_id"] == sid), None)
+                if prof:
+                    self.profiles[:] = [p for p in self.profiles
+                                        if p["student_id"] != sid]
+                    self.people.pop(target["email"], None)
+                    for token, uid in list(self.tokens.items()):
+                        if uid == prof["id"]:
+                            self.tokens.pop(token, None)
+                self.students[:] = [s for s in self.students if s["id"] != sid]
+                return ok({"message": "Student deleted"}, 200)
             if any(s["email"] == body["email"] for s in self.students):
                 return ok({}, 409)
             new_uid = f"10000000-0000-4000-8000-{len(self.students)+3:012d}"
