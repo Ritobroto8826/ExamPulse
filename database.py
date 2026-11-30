@@ -118,6 +118,17 @@ def set_student_class(student_id: int, class_level: int) -> None:
     invalidate_cache()
 
 
+def promote_all_students() -> dict:
+    """One-click session rollover: move every active student up one class.
+
+    Class 10 graduates (sign-in disabled, marks kept). Runs at most once per
+    academic year; the second call returns {'promoted': False, 'reason': ...}.
+    """
+    result = auth.client().rpc("promote_all_students", {})
+    invalidate_cache()
+    return result if isinstance(result, dict) else {}
+
+
 def _validate_class_level(class_level) -> int:
     try:
         level = int(class_level)

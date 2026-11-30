@@ -184,5 +184,41 @@ select public.test_assert(
 select public.test_assert(
   (select count(*) = 0 from pg_policies where tablename = 'promotions' and cmd = 'INSERT'),
   'promotion markers are written only by the promote function');
+-- Promote all: teacher succeeds once; students are denied.
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+set local role authenticated;
+select public.test_assert(
+  (select (public.promote_all_students()->>'promoted')::boolean),
+  'teacher runs promote');
+select public.test_assert(
+  (select class_level from public.students where id = :three) = 10,
+  'class 9 student moved up to class 10');
+select public.test_assert(
+  (select count(*) from public.profiles where role = 'student' and active) = 1,
+  'only the moved student is still active; class 10s graduated');
+select public.test_assert(
+  (select count(*) from public.student_class_history) = 2,
+  'history for every student active at promote time (Student Two was disabled earlier)');
+select public.test_assert(
+  not exists (
+    select 1 from public.profiles p
+     where p.role = 'student' and p.active
+       and not exists (
+         select 1 from public.student_class_history h
+          where h.student_id = p.student_id
+            and h.academic_year = public.academic_year(current_date))),
+  'every still-active student has a start-of-year record');
+select public.test_assert(
+  not (public.promote_all_students()->>'promoted')::boolean,
+  'second promote in the same year is refused');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+set local role authenticated;
+do $$ begin
+  perform public.promote_all_students();
+  raise exception 'student promote allowed';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
 rollback;
 \echo ALL POSTGRESQL RLS TESTS PASSED

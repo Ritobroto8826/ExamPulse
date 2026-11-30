@@ -200,6 +200,37 @@ class FakeCloud:
                 if not teacher: return ok({}, 403)
                 next(p for p in self.profiles if p["student_id"] == body["p_student_id"])["active"] = body["p_active"]
                 return httpx.Response(204)
+            elif table == "rpc/promote_all_students":
+                if not teacher: return ok({}, 403)
+                from database import academic_year  # test-time import; no cycle
+                year = academic_year()
+                if year in self.promotions:
+                    return ok({"promoted": False,
+                               "reason": f"Students have already been promoted for {year}."})
+                moved = graduated = 0
+                for p in [p for p in self.profiles
+                          if p["role"] == "student" and p["active"]]:
+                    s = next(s for s in self.students if s["id"] == p["student_id"])
+                    existing = next((h for h in self.history
+                                     if h["student_id"] == s["id"]
+                                     and h["academic_year"] == year), None)
+                    if existing:
+                        existing["class_level"] = s["class_level"]
+                    else:
+                        self.history.append({"id": len(self.history) + 1,
+                                             "student_id": s["id"],
+                                             "class_level": s["class_level"],
+                                             "academic_year": year,
+                                             "recorded_date": date.today().isoformat()})
+                    if s["class_level"] >= 10:
+                        p["active"] = False
+                        graduated += 1
+                    else:
+                        s["class_level"] += 1
+                        moved += 1
+                self.promotions.append(year)
+                return ok({"promoted": True, "year": year,
+                           "moved": moved, "graduated": graduated})
             elif table == "rpc/exam_comparison":
                 viewer_class = None
                 if not teacher and person and person.get("student_id"):

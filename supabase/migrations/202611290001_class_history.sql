@@ -18,7 +18,7 @@ alter table public.student_class_history enable row level security;
 create policy history_read on public.student_class_history for select to authenticated
   using (public.is_teacher() or student_id = public.current_student_id());
 create policy history_write on public.student_class_history for insert to authenticated
-  using (public.is_teacher()) with check (public.is_teacher());
+  with check (public.is_teacher());
 create policy history_update on public.student_class_history for update to authenticated
   using (public.is_teacher()) with check (public.is_teacher());
 grant select, insert, update on public.student_class_history to authenticated;
