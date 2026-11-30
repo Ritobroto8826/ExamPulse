@@ -129,6 +129,18 @@ def promote_all_students() -> dict:
     return result if isinstance(result, dict) else {}
 
 
+def delete_student(student_id: int) -> None:
+    """Permanently remove a student: marks, history, account and row.
+
+    Destructive and unrecoverable — the UI requires typing the student's
+    name before this is reachable.
+    """
+    auth.client().request("POST", "/functions/v1/manage-students",
+                          body={"action": "delete",
+                                "student_id": int(student_id)})
+    invalidate_cache()
+
+
 def _validate_class_level(class_level) -> int:
     try:
         level = int(class_level)

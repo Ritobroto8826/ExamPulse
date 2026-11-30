@@ -753,6 +753,31 @@ def render_students_page(df: pd.DataFrame) -> None:
                     else:
                         st.warning(result.get(
                             "reason", "Students have already been promoted this year."))
+            st.caption("Permanent deletion — marks, history and sign-in are removed")
+            victim = st.selectbox(
+                "Student to delete", list(account_map),
+                format_func=lambda sid: (
+                    f"{account_map[sid]['name']} · {account_map[sid]['email']}"
+                ),
+                key="del_student",
+            )
+            confirm = st.text_input(
+                "Type the student's name to confirm",
+                key="del_confirm",
+                placeholder=account_map[victim]["name"],
+            )
+            if st.button(
+                "Delete student permanently",
+                key="del_btn",
+                disabled=confirm.strip() != account_map[victim]["name"],
+            ):
+                try:
+                    database.delete_student(victim)
+                except CloudError as error:
+                    st.error(str(error))
+                else:
+                    st.toast("🗑️ Student deleted")
+                    st.rerun()
         else:
             st.info("No student accounts yet. Invite your first student above.")
 

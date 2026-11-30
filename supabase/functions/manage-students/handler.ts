@@ -47,6 +47,34 @@ export async function handleRequest(request: Request): Promise<Response> {
   } catch {
     return respond(400, "Invalid input");
   }
+  const action = typeof body.action === "string" ? body.action : "invite";
+  if (action === "delete") {
+    const studentId = typeof body.student_id === "number" ? body.student_id : NaN;
+    if (!Number.isInteger(studentId) || studentId < 1) {
+      return respond(400, "Valid student id required");
+    }
+    const admin = createClient(url, service, { auth: { persistSession: false, autoRefreshToken: false } });
+    // Children first: scores have no ON DELETE CASCADE; the profiles row goes
+    // with its auth user; student_class_history cascades with the student.
+    const { error: marksError } = await admin.from("scores").delete().eq("student_id", studentId);
+    if (marksError) return respond(500, "Unable to remove the student's marks");
+    const { data: linked, error: lookupError } = await admin.from("profiles")
+      .select("id").eq("student_id", studentId).maybeSingle();
+    if (lookupError) return respond(500, "Unable to locate the student account");
+    if (linked?.id) {
+      const { error: accountError } = await admin.auth.admin.deleteUser(linked.id);
+      // A timeout can hide a successful delete; confirm before failing so a
+      // retry only has to finish the remaining steps.
+      if (accountError) {
+        const { data: still } = await admin.from("profiles")
+          .select("id").eq("student_id", studentId).maybeSingle();
+        if (still?.id) return respond(500, "Unable to remove the student account");
+      }
+    }
+    const { error: studentError } = await admin.from("students").delete().eq("id", studentId);
+    if (studentError) return respond(500, "Unable to remove the student");
+    return respond(200, "Student deleted");
+  }
   const name = typeof body.name === "string" ? body.name.trim() : "";
   const batch = typeof body.batch === "string" ? body.batch.trim() : "";
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
