@@ -141,6 +141,23 @@ def delete_student(student_id: int) -> None:
     invalidate_cache()
 
 
+def add_offline_student(name: str, batch: str, class_level: int) -> int:
+    """Roster row without a sign-in account (no email required).
+
+    Offline students appear in every dashboard, drill-down, marksheet and
+    the comparison page; they simply have no login.
+    """
+    name, batch = name.strip(), batch.strip()
+    if not 1 <= len(name) <= 120 or not 1 <= len(batch) <= 80:
+        raise ValueError("Name and batch are required (maximum 120 and 80 characters).")
+    level = _validate_class_level(class_level)
+    result = auth.client().rpc("add_offline_student",
+                               {"p_name": name, "p_batch": batch,
+                                "p_class_level": level})
+    invalidate_cache()
+    return int(result) if isinstance(result, (int, float)) else 0
+
+
 def _validate_class_level(class_level) -> int:
     try:
         level = int(class_level)

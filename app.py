@@ -662,8 +662,10 @@ def render_students_page(df: pd.DataFrame) -> None:
 
     # ---------------- Roster ----------------
     with tab_roster:
-        st.caption("Every student needs a unique email. An invitation lets them set a private "
-                   "password in Supabase Auth; there is no shared or teacher-visible password.")
+        st.caption("Invited students sign in with their own private password (no shared or "
+                   "teacher-visible password). No email? Add them without sign-in below — "
+                   "their marks still count in every dashboard, drill-down, marksheet and "
+                   "comparison.")
         with st.form("add_student_form", clear_on_submit=True):
             new_name = st.text_input("Full name", max_chars=120)
             r1, r2 = st.columns([1, 1])
@@ -684,6 +686,37 @@ def render_students_page(df: pd.DataFrame) -> None:
             database.invite_student(new_name, new_batch, new_email, new_class)
             st.toast("✅ Invitation sent")
             st.success("Invitation sent. The student can set their private password from the email link.")
+        with st.form("add_offline_form", clear_on_submit=True):
+            off_name = st.text_input("Full name", max_chars=120, key="offline_name")
+            o1, o2 = st.columns([1, 1])
+            with o1:
+                off_class = st.selectbox(
+                    "Class", CLASS_LEVELS, format_func=class_label,
+                    index=(CLASS_LEVELS.index(10) if 10 in CLASS_LEVELS else 0),
+                    key="offline_class",
+                )
+            with o2:
+                off_batch = st.text_input("Batch", max_chars=80,
+                                          placeholder="Section A", key="offline_batch")
+            offline_added = st.form_submit_button(
+                "Add student without sign-in", type="secondary", width="stretch")
+        if offline_added:
+            database.add_offline_student(off_name, off_batch, off_class)
+            st.toast("✅ Offline student added")
+            st.success(f"{off_name.strip()} added without sign-in. Enter their scores from "
+                       "the Add / Edit Scores tab — they appear in every dashboard.")
+        offline_rows = [s for s in database.list_students() if not s.get("email")]
+        if offline_rows:
+            st.markdown(card_head("Offline students (no sign-in)",
+                                  "No account needed — their marks count everywhere."),
+                        unsafe_allow_html=True)
+            st.dataframe(
+                pd.DataFrame([
+                    {"Name": s["name"], "Class": class_label(int(s["class_level"])),
+                     "Batch": s["batch"], "Added": s["joined_date"]}
+                    for s in offline_rows
+                ]),
+                hide_index=True, width="stretch")
         accounts = database.list_student_accounts()
         if accounts:
             st.markdown(card_head("Student accounts", "Disable access immediately without deleting historical marks."),

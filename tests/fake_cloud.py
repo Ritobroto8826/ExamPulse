@@ -225,9 +225,11 @@ class FakeCloud:
                     return ok({"promoted": False,
                                "reason": f"Students have already been promoted for {year}."})
                 moved = graduated = 0
-                for p in [p for p in self.profiles
-                          if p["role"] == "student" and p["active"]]:
-                    s = next(s for s in self.students if s["id"] == p["student_id"])
+                for s in list(self.students):
+                    p = next((p for p in self.profiles
+                              if p["student_id"] == s["id"]), None)
+                    if p is not None and not p["active"]:
+                        continue
                     existing = next((h for h in self.history
                                      if h["student_id"] == s["id"]
                                      and h["academic_year"] == year), None)
@@ -240,7 +242,8 @@ class FakeCloud:
                                              "academic_year": year,
                                              "recorded_date": date.today().isoformat()})
                     if s["class_level"] >= 10:
-                        p["active"] = False
+                        if p is not None:
+                            p["active"] = False
                         graduated += 1
                     else:
                         s["class_level"] += 1
@@ -248,6 +251,15 @@ class FakeCloud:
                 self.promotions.append(year)
                 return ok({"promoted": True, "year": year,
                            "moved": moved, "graduated": graduated})
+            elif table == "rpc/add_offline_student":
+                if not teacher: return ok({}, 403)
+                sid = len(self.students) + 1
+                self.students.append({"id": sid, "name": body["p_name"],
+                                      "batch": body["p_batch"],
+                                      "class_level": int(body["p_class_level"]),
+                                      "email": None,
+                                      "joined_date": date.today().isoformat()})
+                return ok(sid)
             elif table == "rpc/exam_comparison":
                 viewer_class = None
                 if not teacher and person and person.get("student_id"):
@@ -257,8 +269,9 @@ class FakeCloud:
                 for student in self.students:
                     if viewer_class is not None and student["class_level"] != viewer_class:
                         continue
-                    profile=next(p for p in self.profiles if p["student_id"]==student["id"])
-                    if not profile["active"]: continue
+                    profile = next((p for p in self.profiles
+                                    if p["student_id"] == student["id"]), None)
+                    if profile is not None and not profile["active"]: continue
                     marks=[m["score"] for m in self.scores if m["student_id"]==student["id"] and m["exam_id"]==body["p_exam_id"]
                            and (body.get("p_subject_id") is None or m["subject_id"]==body["p_subject_id"])
                            and (body.get("p_topic_id") is None or m["topic_id"]==body["p_topic_id"])]
