@@ -66,6 +66,7 @@ cat tests/local_bootstrap.sql \
     supabase/migrations/202611290001_class_history.sql \
     supabase/migrations/202611290002_promote.sql \
     supabase/migrations/202611300003_offline_students.sql \
+    supabase/migrations/202611300004_student_remarks.sql \
     tests/rls.sql | psql -X -v ON_ERROR_STOP=1 exampulse_security_test
 ```
 

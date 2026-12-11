@@ -237,6 +237,29 @@ select public.test_assert(
   not (public.promote_all_students()->>'promoted')::boolean,
   'second promote in the same year is refused');
 reset role;
+
+-- Report-card remarks: teacher writes and reads; students are blocked.
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+set local role authenticated;
+select public.save_student_remark(:three, '2025-26', 'Focus on Algebra next term.');
+select public.test_assert(
+  (select count(*) from public.student_remarks) = 1,
+  'teacher saves a remark');
+select public.test_assert(
+  (select remark from public.student_remarks limit 1) = 'Focus on Algebra next term.',
+  'remark round-trips');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+set local role authenticated;
+do $$ begin
+  perform public.save_student_remark(1, '2025-26', 'sneaky');
+  raise exception 'student saved a remark';
+exception when insufficient_privilege then null;
+end $$;
+select public.test_assert(
+  (select count(*) from public.student_remarks) = 0,
+  'students cannot read remarks (RLS hides them)');
+reset role;
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
 set local role authenticated;
 do $$ begin
