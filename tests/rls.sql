@@ -184,6 +184,25 @@ select public.test_assert(
 select public.test_assert(
   (select count(*) = 0 from pg_policies where tablename = 'promotions' and cmd = 'INSERT'),
   'promotion markers are written only by the promote function');
+-- Offline student (owner choice A): teachers create account-less rows;
+-- students cannot. Created before promote so the promote asserts cover it.
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
+set local role authenticated;
+select public.test_assert(
+  public.add_offline_student('Offline One', 'Evening', 9) > 0,
+  'teacher adds an offline student');
+select public.test_assert(
+  (select email is null from public.students where name = 'Offline One'),
+  'offline student has no email');
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000002',true);
+set local role authenticated;
+do $$ begin
+  perform public.add_offline_student('Sneaky', 'X', 9);
+  raise exception 'student added an offline student';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
 -- Promote all: teacher succeeds once; students are denied.
 select set_config('request.jwt.claim.sub','00000000-0000-4000-8000-000000000001',true);
 set local role authenticated;
@@ -194,11 +213,17 @@ select public.test_assert(
   (select class_level from public.students where id = :three) = 10,
   'class 9 student moved up to class 10');
 select public.test_assert(
+  (select class_level from public.students where name = 'Offline One') = 10,
+  'offline class 9 student moved up too');
+select public.test_assert(
   (select count(*) from public.profiles where role = 'student' and active) = 1,
   'only the moved student is still active; class 10s graduated');
 select public.test_assert(
-  (select count(*) from public.student_class_history) = 2,
-  'history for every student active at promote time (Student Two was disabled earlier)');
+  (select count(*) from public.student_class_history) = 3,
+  'history for One, Three and the offline student (Two was disabled earlier)');
+select public.test_assert(
+  exists(select 1 from public.exam_comparison(1) where student_name = 'Offline One'),
+  'comparison includes offline students');
 select public.test_assert(
   not exists (
     select 1 from public.profiles p
@@ -207,7 +232,7 @@ select public.test_assert(
          select 1 from public.student_class_history h
           where h.student_id = p.student_id
             and h.academic_year = public.academic_year(current_date))),
-  'every still-active student has a start-of-year record');
+  'every still-active account student has a start-of-year record');
 select public.test_assert(
   not (public.promote_all_students()->>'promoted')::boolean,
   'second promote in the same year is refused');
