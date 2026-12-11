@@ -316,3 +316,19 @@ section[data-testid="stMain"]:has(.login-hero) [data-testid="stAlert"] { max-wid
 }
 [data-testid="stDateInputCalendar"] [data-outside-month="true"] { opacity:.35; }
 [data-testid="stDateInputCalendar"] [role="button"]:hover { background:var(--surface) !important; }
+
+/* Score cards: print only the report content — chrome and controls out. */
+@media print {
+  [data-testid="stHeader"], [data-testid="stToolbar"], [data-testid="stSidebar"],
+  [data-testid="stDecoration"], [data-testid="stStatusWidget"],
+  [data-testid="stBottom"], [data-testid="stBottomBlock"] {
+    display: none !important;
+  }
+  [data-testid="stButton"], [data-testid="stDownloadButton"],
+  [data-testid="stSpinner"] {
+    display: none !important;
+  }
+  .main .block-container { padding-top: 0 !important; max-width: 100% !important; }
+  [data-testid="stPlotlyChart"] .modebar { display: none !important; }
+  [data-testid="stPlotlyChart"] { break-inside: avoid; }
+}

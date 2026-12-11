@@ -158,6 +158,27 @@ def add_offline_student(name: str, batch: str, class_level: int) -> int:
     return int(result) if isinstance(result, (int, float)) else 0
 
 
+def save_student_remark(student_id: int, academic_year: str, remark: str) -> None:
+    """Persist the teacher's report-card remark for this student + year.
+
+    An empty remark clears the saved note (the RPC deletes the row).
+    """
+    auth.client().rpc("save_student_remark",
+                      {"p_student_id": int(student_id),
+                       "p_academic_year": academic_year.strip(),
+                       "p_remark": remark.strip()})
+
+
+def get_student_remark(student_id: int, academic_year: str) -> dict | None:
+    """Saved remark row ({remark, updated_at}) for this student + year, or None."""
+    rows = auth.client().rows(
+        "student_remarks",
+        {"select": "remark,updated_at",
+         "student_id": f"eq.{int(student_id)}",
+         "academic_year": f"eq.{academic_year.strip()}"})
+    return rows[0] if rows else None
+
+
 def _validate_class_level(class_level) -> int:
     try:
         level = int(class_level)

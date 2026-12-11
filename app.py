@@ -38,12 +38,14 @@ from cloud import CloudError
 from settings import ConfigurationError, load_settings
 from curriculum import CLASS_LEVELS, CURRICULUM, class_label
 from uploads import read_score_upload
+import report_card
 
 TEACHER_PAGES = [
     "📊 Dashboard",
     "🧑‍🏫 Students & Scores",
     "📤 Bulk Upload & Reports",
     "📅 Schedule",
+    "🎓 Report Cards",
     "🔐 Account & Security",
 ]
 STUDENT_PAGES = [
@@ -1507,6 +1509,146 @@ def render_schedule_page(role: str, df: pd.DataFrame,
 # Student: My Progress
 # ---------------------------------------------------------------------------
 
+def render_report_cards(df: pd.DataFrame) -> None:
+    """Teacher-only score card: graphs, focus chapters, saved remarks."""
+    threshold = int(st.session_state.get("threshold", 70))
+    st.markdown(page_head(
+        "Report Cards",
+        "One-page score card per student: graphs, chapters to focus on and your "
+        "saved remarks",
+    ), unsafe_allow_html=True)
+    students = database.list_students()
+    if not students:
+        st.info("Add a student in Students & Scores first.")
+        return
+    labels = [f"{s['name']} · {class_label(s['class_level'])} · {s['batch']}"
+              for s in students]
+    choice = st.selectbox("Student", labels, key="rc_pick")
+    student = students[labels.index(choice)]
+
+    options = _year_options(df)
+    _sync_year("rc_year", options)
+    year = st.session_state["rc_year"]
+
+    scoped = database.filter_by_year(df, year)
+    sdf = scoped[scoped["student_id"] == student["id"]].copy()
+    class_df = scoped[scoped["class_level"] == student["class_level"]].copy()
+    rank, class_size = report_card.position_in_class(class_df, student["id"])
+    average = round(float(sdf["score"].mean()), 1) if not sdf.empty else None
+    class_average = (round(float(class_df["score"].mean()), 1)
+                     if not class_df.empty else None)
+    tests = int(sdf["exam_id"].nunique()) if not sdf.empty else 0
+    focus = report_card.focus_chapters(sdf, int(student["class_level"]), threshold)
+
+    st.markdown(card_head(
+        f"{student['name']} · {class_label(student['class_level'])} · {student['batch']}",
+        f"{year} · mastery threshold {threshold}% · "
+        f"{'offline · no sign-in' if not student.get('email') else student['email']}",
+    ), unsafe_allow_html=True)
+    k1, k2, k3, k4 = st.columns(4)
+    k1.metric("Average", f"{average}%" if average is not None else "—")
+    k2.metric("Tests taken", tests)
+    k3.metric("Position", f"{rank} / {class_size}" if rank else "—")
+    k4.metric("Class average", f"{class_average}%" if class_average else "—")
+
+    figs = []
+    if sdf.empty:
+        st.info("No scores in this scope — add marks from Students & Scores, "
+                "or pick another academic year above.")
+    else:
+        figs = [
+            score_bar_chart(sdf, "subject", threshold, height=320,
+                            theme=theme_mode()),
+            area_trend_chart(sdf, "All Subjects", benchmark=threshold,
+                             benchmark_label=f"Focus below {threshold}%",
+                             height=320, theme=theme_mode()),
+        ]
+        g1, g2 = st.columns(2)
+        with g1:
+            st.plotly_chart(figs[0], width="stretch", theme=None, key="rc_subject")
+        with g2:
+            st.plotly_chart(figs[1], width="stretch", theme=None, key="rc_trend")
+
+    st.markdown(card_head(
+        "Chapters to focus on",
+        f"Below {threshold}% average (weakest first), plus curriculum chapters "
+        "never tested",
+    ), unsafe_allow_html=True)
+    fc1, fc2 = st.columns([3, 2])
+    with fc1:
+        if focus["weak"]:
+            st.dataframe(
+                pd.DataFrame(focus["weak"]).rename(
+                    columns={"subject": "Subject", "topic": "Chapter",
+                             "avg": "Avg %", "n": "Tests"}),
+                hide_index=True, width="stretch", key="rc_weak")
+        else:
+            st.success("No scored chapter is below the threshold.")
+    with fc2:
+        if focus["untested"]:
+            st.markdown("\n".join(
+                f"- **{u['subject']}** — {u['topic']}"
+                for u in focus["untested"]))
+        else:
+            st.caption("Every curriculum chapter has been tested.")
+
+    st.markdown(card_head("Teacher's remarks",
+                          "Saved per student + academic year — regenerate and "
+                          "they are still there"),
+                unsafe_allow_html=True)
+    saved = database.get_student_remark(student["id"], year)
+    loaded_for = (student["id"], year)
+    if st.session_state.get("_rc_loaded_for") != loaded_for:
+        st.session_state["_rc_loaded_for"] = loaded_for
+        st.session_state["rc_remark"] = (saved or {}).get("remark", "")
+    remark = st.text_area("Remarks", height=140, max_chars=2000, key="rc_remark",
+                          label_visibility="collapsed",
+                          placeholder="Write your feedback for this student…")
+    r1, r2 = st.columns([1, 4])
+    with r1:
+        save = st.button("💾 Save remarks", key="rc_save", width="stretch")
+    with r2:
+        if saved and saved.get("updated_at"):
+            st.caption(f"Saved · last updated {str(saved['updated_at'])[:10]}")
+    if save:
+        database.save_student_remark(student["id"], year, remark)
+        st.toast("✅ Remarks saved")
+        st.rerun()
+
+    st.markdown(card_head(
+        "Share this card",
+        "Print → Save as PDF, or download a standalone HTML file to forward",
+    ), unsafe_allow_html=True)
+    html_doc = report_card.build_html(
+        student_name=student["name"],
+        class_level=int(student["class_level"]),
+        batch=student["batch"],
+        email=student.get("email"),
+        year_label=year,
+        threshold=threshold,
+        average=average,
+        tests=tests,
+        rank=rank,
+        class_size=class_size,
+        class_average=class_average,
+        weak=focus["weak"],
+        untested=focus["untested"],
+        remark=(st.session_state.get("rc_remark") or ""),
+        figures_html=report_card.figures_to_html(figs),
+    )
+    s1, s2 = st.columns([1, 1])
+    with s1:
+        if st.button("🖨️ Print / Save as PDF", key="rc_print", width="stretch"):
+            st.components.v1.html("<script>window.parent.print()</script>", height=0)
+    with s2:
+        safe_name = "".join(c if c.isalnum() or c in " -" else "_"
+                            for c in student["name"]).strip().replace(" ", "_")
+        st.download_button(
+            "⬇️ Download score card (HTML)", html_doc,
+            file_name=f"ScoreCard_{safe_name}_{year.replace(' ', '')}.html",
+            mime="text/html", key="rc_dl", width="stretch")
+
+
 def render_my_progress(df: pd.DataFrame, user: dict) -> None:
     threshold = int(st.session_state.get("threshold", 70))
     sdf = df[df["student_id"] == user["student_id"]].copy()
@@ -1783,6 +1925,8 @@ def _main() -> None:
             render_upload_page(scores)
         elif page == TEACHER_PAGES[3]:
             render_schedule_page("teacher", scores, user)
+        elif page == TEACHER_PAGES[4]:
+            render_report_cards(roster_scores)
         else:
             render_dashboard(scores, "teacher")
     else:

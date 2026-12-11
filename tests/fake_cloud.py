@@ -20,6 +20,7 @@ class FakeCloud:
         self.profiles = [{"id": TEACHER_ID, "role": "teacher", "display_name": "Test Teacher", "student_id": None, "active": True}]
         self.students, self.scores, self.exams, self.schedule = [], [], [], []
         self.history, self.promotions = [], []
+        self.remarks: list[dict] = []
         self.subjects, self.topics = [], []
         subject_names = list(next(iter(CURRICULUM.values())))
         for sid, name in enumerate(subject_names, 1):
@@ -133,6 +134,18 @@ class FakeCloud:
                         if teacher or h["student_id"] == own]
             elif table == "promotions":
                 rows = [dict(p) for p in self.promotions] if teacher else []
+            elif table == "student_remarks":
+                # RLS: teacher-only reads; students see nothing.
+                rows = []
+                if teacher:
+                    for r in self.remarks:
+                        sid_f = q.get("student_id")
+                        year_f = q.get("academic_year")
+                        if sid_f and sid_f != f"eq.{r['student_id']}":
+                            continue
+                        if year_f and year_f != f"eq.{r['academic_year']}":
+                            continue
+                        rows.append(dict(r))
             elif table == "subjects": rows = self.subjects
             elif table == "topics": rows = self.topics
             elif table == "exams":
@@ -260,6 +273,23 @@ class FakeCloud:
                                       "email": None,
                                       "joined_date": date.today().isoformat()})
                 return ok(sid)
+            elif table == "rpc/save_student_remark":
+                if not teacher: return ok({}, 403)
+                sid = int(body.get("p_student_id", 0))
+                year = str(body.get("p_academic_year", "")).strip()
+                remark = str(body.get("p_remark", "")).strip()
+                if not any(s["id"] == sid for s in self.students):
+                    return ok("Unknown student", 400)
+                self.remarks = [r for r in self.remarks
+                                if not (r["student_id"] == sid
+                                        and r["academic_year"] == year)]
+                if remark:
+                    self.remarks.append({"id": len(self.remarks) + 1,
+                                         "student_id": sid,
+                                         "academic_year": year,
+                                         "remark": remark,
+                                         "updated_at": "2026-12-11T00:00:00+00:00"})
+                return ok(None)
             elif table == "rpc/exam_comparison":
                 viewer_class = None
                 if not teacher and person and person.get("student_id"):
