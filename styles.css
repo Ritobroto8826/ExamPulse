@@ -122,6 +122,23 @@ a { color: var(--accent-text); }
 [data-testid="stSidebar"] [data-testid="stRadioOption"] > div > div:not([data-testid="stMarkdownContainer"]) { display:none; }
 [data-testid="stSidebar"] [data-testid="stRadioGroup"] > div { width:100%; }
 
+/* Report card: subject → topic blocks (academic navy + muted gold).
+   Markup comes from report_card.subject_cards_html(), shared with the
+   downloadable file so both surfaces render identically. */
+.subj-card { border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--card);margin-bottom:12px; }
+.subj-head { display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 15px;color:#fff;background:linear-gradient(90deg,#1E3A5F,#2D5280); }
+.subj-name { font-weight:650;font-size:14.5px;letter-spacing:.2px; }
+.subj-avg { font-weight:700;font-size:13.5px;white-space:nowrap;font-variant-numeric:tabular-nums;background:#B8860B;color:#fff;padding:3px 10px;border-radius:999px; }
+.topic-row { display:flex;align-items:center;gap:12px;padding:10px 15px;border-top:1px solid var(--line);font-size:14px; }
+.topic-name { flex:1;color:var(--ink); }
+.topic-meta { color:var(--muted);font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums; }
+.chip { font-size:11px;font-weight:650;padding:3px 10px;border-radius:999px;white-space:nowrap; }
+.chip-priority { background:var(--coral-bg);color:var(--coral-text); }
+.chip-work { background:var(--amber-bg);color:var(--amber-text); }
+.chip-target { background:var(--blue-bg);color:var(--blue-text); }
+.chip-ok { background:var(--green-bg);color:var(--green-text); }
+.muted { color:var(--muted);font-style:italic; }
+
 /* Native controls: same surfaces and text contrast in both appearances. */
 [data-testid="stWidgetLabel"], [data-testid="stWidgetLabel"] p,
 [data-testid="stCheckbox"] label { color:var(--muted) !important;font-size:12px;font-weight:550; }

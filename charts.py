@@ -11,8 +11,8 @@ FONT_FAMILY = 'Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif'
 
 
 def _base(fig: go.Figure, height: int = 320, hovermode: str = "closest",
-          theme: str = "light") -> go.Figure:
-    p = palette(theme)
+          theme: str = "light", p: dict | None = None) -> go.Figure:
+    p = p or palette(theme)
     fig.update_layout(
         template="none", height=height,
         margin=dict(l=8, r=12, t=25, b=26),
@@ -152,6 +152,128 @@ def area_trend_chart(df: pd.DataFrame, subject: str, benchmark: float | None,
             annotation_text=escape(benchmark_label), annotation_position="bottom right",
             annotation_font=dict(size=10, color=p["coral-text"]),
             annotation_bgcolor=p["card"], annotation_borderpad=3,
+        )
+    return fig
+
+
+# Professional navy + gold series colours for the report card. Kept separate
+# from the app palette so the printed card reads as a document, not a dashboard.
+_REPORT_SERIES = {
+    "light": {
+        "student": "#1E3A5F", "student_fill": "rgba(30,58,95,0.10)",
+        "peer": "#94A3B8", "peer_fill": "rgba(148,163,184,0.16)",
+        "benchmark": "#B8860B", "benchmark_text": "#8A6508",
+        "card": "#FFFFFF", "grid": "#E2E8F0", "line": "#CBD5E1",
+        "ink": "#1A2332", "muted": "#64748B", "faint": "#94A3B8",
+        "track": "#E2E8F0",
+    },
+    "dark": {
+        "student": "#BFDBFE", "student_fill": "rgba(191,219,254,0.14)",
+        "peer": "#7C8CA0", "peer_fill": "rgba(124,140,160,0.22)",
+        "benchmark": "#FBBF24", "benchmark_text": "#FDE68A",
+        "card": "#1A1730", "grid": "#2A2650", "line": "#322D55",
+        "ink": "#F4F3FF", "muted": "#A9A6D0", "faint": "#8B87B8",
+        "track": "#2C2750",
+    },
+}
+
+
+def _per_test_average(df: pd.DataFrame | None) -> pd.DataFrame:
+    """Per-test mean score, oldest → newest, one row per exam."""
+    if df is None or df.empty or "exam_date" not in df.columns:
+        return pd.DataFrame(columns=["exam_id", "exam_date", "exam_name", "score"])
+    d = df.copy()
+    d["exam_date"] = pd.to_datetime(d["exam_date"])
+    by = ["exam_id", "exam_date"]
+    if "exam_name" in d.columns:
+        by.append("exam_name")
+    return (d.groupby(by, sort=True)["score"].mean().reset_index()
+            .sort_values(["exam_date", "exam_id"]).reset_index(drop=True))
+
+
+def progress_comparison_chart(student_df: pd.DataFrame, class_df: pd.DataFrame,
+                              threshold: float | None,
+                              benchmark_label: str = "", height: int = 340,
+                              theme: str = "light") -> go.Figure:
+    """The one report-card graph: student's per-test average vs the class.
+
+    A single shared oldest → newest test axis keeps the two series aligned,
+    so "how the tests are going" reads as one honest timeline rather than two
+    charts that happen to sit side by side.
+    """
+    c = _REPORT_SERIES["dark" if theme == "dark" else "light"]
+    mine = _per_test_average(student_df)
+    theirs = _per_test_average(class_df)
+
+    fig = go.Figure()
+    if mine.empty and theirs.empty:
+        return _base(fig, height, theme=theme, p=c)
+
+    order = (pd.concat([mine[["exam_id", "exam_date"]],
+                        theirs[["exam_id", "exam_date"]]])
+             .drop_duplicates("exam_id")
+             .sort_values(["exam_date", "exam_id"])
+             .reset_index(drop=True))
+    seq = {eid: i for i, eid in enumerate(order["exam_id"])}
+    ticktext = [f"{d:%d %b}" for d in order["exam_date"]]
+    hover: dict[int, str] = {}
+    for frame in (mine, theirs):
+        if "exam_name" in frame.columns:
+            for r in frame.itertuples(index=False):
+                when = f"{r.exam_date:%d %b %Y}"
+                label = (f"{r.exam_name} · {when}" if getattr(r, "exam_name", None)
+                         else when)
+                hover.setdefault(seq.get(r.exam_id, 0), label)
+    for i in range(len(order)):
+        hover.setdefault(i, f"{order['exam_date'].iloc[i]:%d %b %Y}")
+
+    def _x(frame: pd.DataFrame) -> list[int]:
+        return [seq[e] for e in frame["exam_id"] if e in seq]
+
+    # Class first so the student line sits on top of it.
+    if not theirs.empty:
+        xs, ys = _x(theirs), theirs["score"].tolist()
+        fig.add_trace(go.Scatter(
+            x=xs, y=ys, mode="lines", name="Class average",
+            line=dict(color=c["peer"], width=2.2, dash="dot", shape="linear"),
+            fill="tozeroy", fillcolor=c["peer_fill"],
+            customdata=[hover.get(x, "") for x in xs],
+            hovertemplate="Class average<br><b>%{y:.1f}%</b><br>"
+                          "%{customdata}<extra></extra>",
+        ))
+    if not mine.empty:
+        xs, ys = _x(mine), mine["score"].tolist()
+        fig.add_trace(go.Scatter(
+            x=xs, y=ys, mode="lines+markers", name="Student",
+            line=dict(color=c["student"], width=3, shape="linear"),
+            marker=dict(size=8, color=c["student"],
+                        line=dict(width=1.8, color=c["card"])),
+            fill="tozeroy", fillcolor=c["student_fill"],
+            customdata=[hover.get(x, "") for x in xs],
+            hovertemplate="<b>%{y:.1f}%</b><br>%{customdata}<extra>Student</extra>",
+        ))
+
+    fig = _base(fig, height, theme=theme, p=c)
+    fig.update_layout(
+        showlegend=True,
+        legend=dict(orientation="h", x=0, xanchor="left", y=1.14, yanchor="bottom",
+                    font=dict(size=11, color=c["muted"]), bgcolor="rgba(0,0,0,0)"),
+    )
+    fig.update_xaxes(
+        tickmode="array", tickvals=list(range(len(order))), ticktext=ticktext,
+        nticks=max(len(order), 1),
+        title=dict(text="Exam sequence · oldest → newest",
+                   font=dict(size=11, color=c["muted"]), standoff=8),
+    )
+    if threshold is not None:
+        fig.add_hline(
+            y=float(threshold), line_dash="dash", line_width=1.5,
+            line_color=c["benchmark"],
+            annotation_text=escape(benchmark_label) if benchmark_label else None,
+            annotation_position="bottom right",
+            annotation_font=dict(size=10, color=c["benchmark_text"]),
+            annotation_bgcolor=c["card"], annotation_borderpad=3,
+            layer="above",
         )
     return fig
 

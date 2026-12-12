@@ -75,17 +75,36 @@ class RemarkPersistenceTests(unittest.TestCase):
 
 
 class FocusChapterTests(unittest.TestCase):
-    def test_weak_and_untested_chapters(self):
-        focus = report_card.focus_chapters(sample_scores(), 10, 70)
+    def test_weak_chapters_only(self):
+        focus = report_card.focus_chapters(sample_scores(), 70)
         chapters = CURRICULUM[10]["Mathematics"]
-        weak_topics = [w["topic"] for w in focus["weak"]]
-        untested_topics = [u["topic"] for u in focus["untested"]
-                           if u["subject"] == "Mathematics"]
+        weak_topics = [w["topic"] for w in focus]
         self.assertEqual(weak_topics, [chapters[0]])       # 50% < 70%
-        self.assertNotIn(chapters[1], untested_topics)    # tested at 90%
-        self.assertNotIn(chapters[0], untested_topics)    # tested (weak, not absent)
-        self.assertIn(chapters[2], untested_topics)       # never tested
-        self.assertEqual(focus["weak"][0]["avg"], 50.0)
+        self.assertNotIn(chapters[1], weak_topics)        # tested at 90%
+        # Never-tested curriculum chapters are deliberately excluded.
+        self.assertNotIn(chapters[2], weak_topics)
+        self.assertEqual(focus[0]["avg"], 50.0)
+
+    def test_group_by_subject_orders_weakest_first(self):
+        weak = [
+            {"subject": "Science", "topic": "Electricity", "avg": 65.0, "n": 2},
+            {"subject": "Mathematics", "topic": "Algebra", "avg": 50.0, "n": 3},
+            {"subject": "Mathematics", "topic": "Geometry", "avg": 58.0, "n": 1},
+        ]
+        blocks = report_card.group_by_subject(
+            weak, {"Mathematics": 62.0, "Science": 71.0})
+        self.assertEqual([b["subject"] for b in blocks],
+                         ["Mathematics", "Science"])      # weakest subject first
+        self.assertEqual([t["topic"] for t in blocks[0]["topics"]],
+                         ["Algebra", "Geometry"])          # weakest topic first
+        self.assertEqual(blocks[0]["avg"], 62.0)           # whole-subject context
+
+        out = report_card.subject_cards_html(blocks, 70)
+        self.assertIn("subj-card", out)
+        self.assertIn("subj-name", out)
+        self.assertIn("chip-work", out)                    # 50% is in the 40–59 band
+        self.assertIn("No chapter is below the threshold",
+                      report_card.subject_cards_html([], 70))
 
     def test_position_in_class_ranks_by_average(self):
         class_df = pd.DataFrame([
@@ -107,19 +126,26 @@ class HtmlOutputTests(unittest.TestCase):
             class_level=10, batch="Evening", email=None,
             year_label="2026-27", threshold=70, average=72.5, tests=4,
             rank=2, class_size=9, class_average=68.0,
-            weak=[{"subject": "Mathematics", "topic": "Quadratic Equations",
-                   "avg": 55.0, "n": 2}],
-            untested=[{"subject": "Science", "topic": "Electricity"}],
+            subjects=[{"subject": "Mathematics", "avg": 62.0,
+                       "topics": [{"topic": "Quadratic Equations",
+                                   "avg": 55.0, "n": 2}]}],
             remark="<b>Focus more</b>", figures_html="")
         self.assertNotIn("<script>alert(1)</script>", doc)     # name escaped
         self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", doc)
         self.assertNotIn("<b>Focus more</b>", doc)             # remark escaped
         self.assertIn("&lt;b&gt;Focus more&lt;/b&gt;", doc)
         self.assertIn("Quadratic Equations", doc)
-        self.assertIn("Electricity", doc)
         self.assertIn("72.5%", doc)
         self.assertIn("Offline · no sign-in", doc)
         self.assertIn("2026-27", doc)
+        # Academic navy + muted gold identity, nested subject block.
+        self.assertIn("#1E3A5F", doc)
+        self.assertIn("#B8860B", doc)
+        self.assertIn("subj-card", doc)
+        self.assertIn("subj-avg", doc)
+        # "Not yet tested" is gone.
+        self.assertNotIn("Not yet tested", doc)
+        self.assertNotIn("never tested", doc)
 
 
 if __name__ == "__main__":
