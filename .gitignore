@@ -14,3 +14,4 @@ shots/
 backups/
 *.db
 .pytest_cache/
+sample_report_card.html

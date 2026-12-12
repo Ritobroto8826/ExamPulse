@@ -28,6 +28,18 @@ def login(at, email, password):
 class ReportCardsPageTest(unittest.TestCase):
     def test_report_page_renders_and_saves_remark(self):
         fake = FakeCloud(populated=True)
+        # A weak chapter on two exams: the stock fixture's single 86 sits above
+        # the threshold, so without this the subject cards never render.
+        sid = fake.students[0]["id"]
+        level10 = [t for t in fake.topics if t["class_level"] == 10]
+        fake.exams.append({"id": 2, "name": "Mid term",
+                           "exam_date": "2026-09-01", "kind": "Mid Term"})
+        for eid, mark in ((1, 45), (2, 55)):
+            fake.scores.append({"id": len(fake.scores) + 1, "student_id": sid,
+                                "exam_id": eid, "subject_id": level10[0]["subject_id"],
+                                "topic_id": level10[1]["id"], "score": mark,
+                                "max_score": 100, "raw_score": None,
+                                "raw_max": None})
         with patch("settings.load_settings", return_value=CONFIG), \
              patch("auth.load_settings", return_value=CONFIG), \
              patch("auth.CloudClient",
@@ -46,10 +58,17 @@ class ReportCardsPageTest(unittest.TestCase):
             self.assertTrue(at.text_area(key="rc_remark"))
             self.assertTrue(at.button(key="rc_save"))
             self.assertTrue(at.button(key="rc_print"))
-            # Both graphs and the share row rendered.
-            self.assertIn("rc_subject", str(at.main))
-            self.assertIn("rc_trend", str(at.main))
+            # One comparison graph (not two) and the share row rendered.
+            self.assertIn("rc_progress", str(at.main))
+            self.assertNotIn("rc_subject", str(at.main))
+            self.assertNotIn("rc_trend", str(at.main))
             self.assertIn("Download score card", str(at.main))
+            # Subject → topic blocks, and the "not yet tested" list is gone.
+            blob = "\n".join(m.value for m in at.markdown)
+            self.assertIn("subj-card", blob)
+            self.assertIn("subj-avg", blob)
+            self.assertIn("chip-work", blob)
+            self.assertNotIn("Not yet tested", blob)
             # Save a remark through the real widget → fake RPC → fake store.
             at.text_area(key="rc_remark").set_value("Solid effort this term.")
             at.button(key="rc_save").click().run()

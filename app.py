@@ -20,7 +20,8 @@ st.set_page_config(
 import auth
 import database
 from charts import (
-    CHART_CONFIG, area_trend_chart, score_bar_chart, student_comparison_chart,
+    CHART_CONFIG, area_trend_chart, progress_comparison_chart, score_bar_chart,
+    student_comparison_chart,
 )
 from components import (
     band,
@@ -1538,7 +1539,7 @@ def render_report_cards(df: pd.DataFrame) -> None:
     class_average = (round(float(class_df["score"].mean()), 1)
                      if not class_df.empty else None)
     tests = int(sdf["exam_id"].nunique()) if not sdf.empty else 0
-    focus = report_card.focus_chapters(sdf, int(student["class_level"]), threshold)
+    focus = report_card.focus_chapters(sdf, threshold)
 
     st.markdown(card_head(
         f"{student['name']} · {class_label(student['class_level'])} · {student['batch']}",
@@ -1556,49 +1557,46 @@ def render_report_cards(df: pd.DataFrame) -> None:
         st.info("No scores in this scope — add marks from Students & Scores, "
                 "or pick another academic year above.")
     else:
-        figs = [
-            score_bar_chart(sdf, "subject", threshold, height=320,
-                            theme=theme_mode()),
-            area_trend_chart(sdf, "All Subjects", benchmark=threshold,
-                             benchmark_label=f"Focus below {threshold}%",
-                             height=320, theme=theme_mode()),
-        ]
-        g1, g2 = st.columns(2)
-        with g1:
-            st.plotly_chart(figs[0], width="stretch", theme=None, key="rc_subject")
-        with g2:
-            st.plotly_chart(figs[1], width="stretch", theme=None, key="rc_trend")
+        st.markdown(card_head(
+            "Test progress",
+            "Your average per test against the class average, "
+            "oldest → newest · mastery threshold marked",
+        ), unsafe_allow_html=True)
+        figs = [progress_comparison_chart(
+            sdf, class_df, threshold,
+            benchmark_label=f"Focus below {threshold}%",
+            height=340, theme=theme_mode())]
+        st.plotly_chart(figs[0], width="stretch", theme=None, key="rc_progress")
 
     st.markdown(card_head(
-        "Chapters to focus on",
-        f"Below {threshold}% average (weakest first), plus curriculum chapters "
-        "never tested",
+        "Topics to focus on",
+        f"Below {threshold}% average, grouped by subject · weakest subject first",
     ), unsafe_allow_html=True)
-    fc1, fc2 = st.columns([3, 2])
-    with fc1:
-        if focus["weak"]:
-            st.dataframe(
-                pd.DataFrame(focus["weak"]).rename(
-                    columns={"subject": "Subject", "topic": "Chapter",
-                             "avg": "Avg %", "n": "Tests"}),
-                hide_index=True, width="stretch", key="rc_weak")
-        else:
-            st.success("No scored chapter is below the threshold.")
-    with fc2:
-        if focus["untested"]:
-            st.markdown("\n".join(
-                f"- **{u['subject']}** — {u['topic']}"
-                for u in focus["untested"]))
-        else:
-            st.caption("Every curriculum chapter has been tested.")
+    subject_avgs = ({str(k): float(v) for k, v in
+                     sdf.groupby("subject")["score"].mean().items()}
+                    if not sdf.empty else {})
+    blocks = report_card.group_by_subject(focus, subject_avgs)
+    if blocks:
+        st.markdown(report_card.subject_cards_html(blocks, threshold),
+                    unsafe_allow_html=True)
+    else:
+        st.success("No scored chapter is below the threshold.")
 
     st.markdown(card_head("Teacher's remarks",
                           "Saved per student + academic year — regenerate and "
                           "they are still there"),
                 unsafe_allow_html=True)
     saved = database.get_student_remark(student["id"], year)
+    # A row is a dict in practice; normalise anyway so a malformed payload
+    # degrades to "no remark" instead of taking the page down.
+    saved = saved if isinstance(saved, dict) else None
     loaded_for = (student["id"], year)
-    if st.session_state.get("_rc_loaded_for") != loaded_for:
+    # Re-seed when the student/year changes, OR when the widget's value was
+    # dropped while the page was unmounted: navigating away clears a keyed
+    # widget's state but not this guard, so without the second check the
+    # textarea comes back blank even though a remark is saved.
+    if (st.session_state.get("_rc_loaded_for") != loaded_for
+            or "rc_remark" not in st.session_state):
         st.session_state["_rc_loaded_for"] = loaded_for
         st.session_state["rc_remark"] = (saved or {}).get("remark", "")
     remark = st.text_area("Remarks", height=140, max_chars=2000, key="rc_remark",
@@ -1631,8 +1629,7 @@ def render_report_cards(df: pd.DataFrame) -> None:
         rank=rank,
         class_size=class_size,
         class_average=class_average,
-        weak=focus["weak"],
-        untested=focus["untested"],
+        subjects=blocks,
         remark=(st.session_state.get("rc_remark") or ""),
         figures_html=report_card.figures_to_html(figs),
     )
