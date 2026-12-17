@@ -126,6 +126,7 @@ class HtmlOutputTests(unittest.TestCase):
             class_level=10, batch="Evening", email=None,
             year_label="2026-27", threshold=70, average=72.5, tests=4,
             rank=2, class_size=9, class_average=68.0,
+            grid=report_card.marks_grid(sample_scores()),
             subjects=[{"subject": "Mathematics", "avg": 62.0,
                        "topics": [{"topic": "Quadratic Equations",
                                    "avg": 55.0, "n": 2}]}],
@@ -146,6 +147,58 @@ class HtmlOutputTests(unittest.TestCase):
         # "Not yet tested" is gone.
         self.assertNotIn("Not yet tested", doc)
         self.assertNotIn("never tested", doc)
+        # Marks grid, personal best and grade letter are present.
+        self.assertIn("Marks — every test", doc)
+        self.assertIn("mg-best", doc)
+        self.assertIn("Subject grade", doc)
+        self.assertIn("Personal best", doc)
+        self.assertIn("90%", doc)
+
+
+class MarksGridTests(unittest.TestCase):
+    def test_one_row_per_test_with_best_and_averages(self):
+        grid = report_card.marks_grid(sample_scores())
+        self.assertEqual(grid["subjects"], ["Mathematics"])
+        self.assertEqual(len(grid["rows"]), 2)              # two exams
+        self.assertEqual(grid["rows"][0]["scores"]["Mathematics"], 50.0)
+        self.assertEqual(grid["rows"][1]["scores"]["Mathematics"], 90.0)
+        self.assertEqual(grid["best"]["Mathematics"], 90.0)
+        self.assertEqual(grid["subject_avgs"]["Mathematics"], 70.0)
+        self.assertEqual(grid["overall"], 70.0)
+
+    def test_grade_bands(self):
+        for score, expected in ((95, "A+"), (90, "A+"), (89.9, "A"),
+                                (80, "A"), (72, "B"), (70, "B"),
+                                (61, "C"), (60, "C"), (30, "D"),
+                                (None, "—")):
+            self.assertEqual(report_card.grade(score), expected, score)
+
+    def test_grid_html_highlights_best_and_adds_grade_footer(self):
+        out = report_card.marks_grid_html(report_card.marks_grid(sample_scores()))
+        self.assertIn("mg-best", out)                       # 90 cell is gold
+        self.assertIn(">90<", out)
+        self.assertIn("Subject grade", out)
+        self.assertIn("mg-grade", out)
+        self.assertNotIn("mg-best", out.replace(
+            f'class="mg-num mg-best">{90}<', "", 1))        # only one gold cell
+
+    def test_personal_best_picks_the_top_cell(self):
+        grid = report_card.marks_grid(sample_scores())
+        best = report_card.personal_best(grid)
+        self.assertEqual(best["score"], 90.0)
+        self.assertEqual(best["subject"], "Mathematics")
+        html_out = report_card.personal_best_html(best)
+        self.assertIn("Personal best", html_out)
+        self.assertIn("90%", html_out)
+
+    def test_empty_frame_degrades_gracefully(self):
+        empty = report_card.marks_grid(pd.DataFrame())
+        self.assertEqual(empty["rows"], [])
+        self.assertIsNone(report_card.personal_best(empty))
+        self.assertIn("No tests recorded",
+                      report_card.marks_grid_html(empty))
+        self.assertEqual(report_card.personal_best_html(None), "")
+        self.assertEqual(report_card.grade(None), "—")
 
 
 if __name__ == "__main__":

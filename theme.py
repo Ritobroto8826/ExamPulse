@@ -12,6 +12,9 @@ LIGHT = {
     "amber-bg": "#FEF3C7", "amber-text": "#B45309",
     "coral-bg": "#FEE2E2", "coral-text": "#DC2626",
     "peer": "#14B8A6", "benchmark": "#D97706", "grid": "#E4E6FB",
+    # Report-card identity: academic navy + muted gold. `rc-ink` is the text
+    # colour that sits ON the gold badge — near-black clears 5.3:1, white does not.
+    "rc-navy": "#1E3A5F", "rc-gold": "#B8860B", "rc-ink": "#16142B",
     "shadow": "0 3px 16px rgba(124, 58, 237, 0.10)",
 }
 DARK = {
@@ -25,6 +28,8 @@ DARK = {
     "amber-bg": "#3B2F0B", "amber-text": "#FDE68A",
     "coral-bg": "#451A1A", "coral-text": "#FCA5A5",
     "peer": "#2DD4BF", "benchmark": "#FBBF24", "grid": "#2A2650",
+    # Same report identity, lightened so it stays legible on the dark card.
+    "rc-navy": "#BFDBFE", "rc-gold": "#FBBF24", "rc-ink": "#1E3A5F",
     "shadow": "0 4px 20px rgba(0, 0, 0, 0.35)",
 }
 
