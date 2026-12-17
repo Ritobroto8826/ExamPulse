@@ -84,6 +84,34 @@ class ReportCardsPageTest(unittest.TestCase):
             self.assertEqual(at.text_area(key="rc_remark").value,
                              "Solid effort this term.")
 
+    def test_year_filter_is_academic_years_not_columns(self):
+        """Regression: report cards passed the whole scores *frame* to
+        `_year_options(years)`, which unpacks `*years` — a DataFrame iterates
+        to its column names, so the year filter offered `student_id`, `score`,
+        `exam_date`… and `filter_by_year` then died parsing `scor` as a year.
+        The dashboard (L473) and My Progress (L1669) already pass
+        `academic_years_in(df)`; this pins the third call site to match."""
+        import re
+        fake = FakeCloud(populated=True)
+        with patch("settings.load_settings", return_value=CONFIG), \
+             patch("auth.load_settings", return_value=CONFIG), \
+             patch("auth.CloudClient",
+                   side_effect=lambda settings, access_token="": CloudClient(
+                       settings, access_token, fake.transport)):
+            at = AppTest.from_file(str(ROOT / "app.py"), default_timeout=30).run()
+            login(at, "staff@example.test", "staff-only-test-passphrase")
+            at.radio(key="nav").set_value("🎓 Report Cards")
+            at.run()
+            self.assertFalse(at.exception, msg=str(at.exception))
+            year = at.session_state["rc_year"]
+            self.assertTrue(
+                year == "All years" or re.fullmatch(r"\d{4}-\d{2}", str(year)),
+                f"rc_year must be an academic-year label, got {year!r}")
+            # The frame's own columns must never leak into the year filter.
+            self.assertNotIn(year, {"student_id", "class_level", "exam_id",
+                                    "exam_name", "exam_date", "exam_kind",
+                                    "subject", "topic", "score"})
+
 
 if __name__ == "__main__":
     unittest.main()

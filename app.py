@@ -1527,9 +1527,8 @@ def render_report_cards(df: pd.DataFrame) -> None:
     choice = st.selectbox("Student", labels, key="rc_pick")
     student = students[labels.index(choice)]
 
-    options = _year_options(df)
-    _sync_year("rc_year", options)
-    year = st.session_state["rc_year"]
+    options = _year_options(database.academic_years_in(df))
+    year = _sync_year("rc_year", options)
 
     scoped = database.filter_by_year(df, year)
     sdf = scoped[scoped["student_id"] == student["id"]].copy()
@@ -1955,14 +1954,25 @@ def main() -> None:
             st.rerun()
     except Exception as error:
         # Never render raw exceptions, Auth responses, URLs or tokens to clients;
-        # the type name and full traceback (server-side logs) identify the fault.
+        # the type name plus the raising frame of our own code (file:function:line,
+        # carrying no local values) pinpoints the fault without leaking request
+        # data, while the full traceback still goes to the server-side logs.
         import logging
+        import os
+        import traceback
         import uuid
         incident = uuid.uuid4().hex[:12]
         logging.getLogger(__name__).exception("Application incident=%s", incident)
+        frames = traceback.extract_tb(error.__traceback__)
+        frame = frames[-1] if frames else None
+        where = (
+            f"{os.path.basename(frame.filename)}:{frame.name}:{frame.lineno}"
+            if frame is not None
+            else "unknown"
+        )
         st.error(
             f"The request could not be completed. Contact the administrator "
-            f"with reference {incident} ({type(error).__name__})."
+            f"with reference {incident} ({type(error).__name__} at {where})."
         )
 
 
