@@ -116,6 +116,156 @@ def subject_cards_html(subjects: list[dict], threshold: int) -> str:
     return "".join(cards)
 
 
+# ---------------------------------------------------------------------------
+# Marks grid, personal best, grades
+# ---------------------------------------------------------------------------
+
+GRADE_BANDS = ((90, "A+"), (80, "A"), (70, "B"), (60, "C"))
+
+
+def grade(score: float | None) -> str:
+    """Letter grade for a percentage. A+ ≥90 · A ≥80 · B ≥70 · C ≥60 · D <60."""
+    if score is None or (isinstance(score, float) and pd.isna(score)):
+        return "—"
+    for floor, letter in GRADE_BANDS:
+        if score >= floor:
+            return letter
+    return "D"
+
+
+def marks_grid(student_df: pd.DataFrame) -> dict:
+    """One row per test: date, name, kind, per-subject average, test average.
+
+    Also carries the per-subject and overall averages so a single dict gives
+    the renderer everything it needs — cells, gold "best" highlighting and
+    the grade footer — without recomputing from the raw frame.
+    """
+    empty = {"subjects": [], "rows": [], "best": {},
+             "subject_avgs": {}, "overall": None}
+    if student_df is None or student_df.empty:
+        return empty
+
+    d = student_df.copy()
+    d["exam_date"] = pd.to_datetime(d["exam_date"])
+    by = ["exam_id", "exam_date"]
+    for col in ("exam_name", "exam_kind"):
+        if col in d.columns:
+            by.append(col)
+
+    subjects = sorted(str(s) for s in d["subject"].unique())
+    cell = d.groupby(by + ["subject"])["score"].mean()
+    overall = d.groupby(by)["score"].mean()
+
+    rows: list[dict] = []
+    for key, avg in overall.items():
+        key = key if isinstance(key, tuple) else (key,)
+        meta = dict(zip(by, key))
+        scores: dict[str, float] = {}
+        for subject in subjects:
+            try:
+                scores[subject] = round(float(cell.loc[key + (subject,)]), 1)
+            except KeyError:
+                continue                      # subject not tested in this exam
+        rows.append({"exam_id": meta.get("exam_id"),
+                     "date": pd.to_datetime(meta["exam_date"]),
+                     "name": str(meta.get("exam_name") or ""),
+                     "kind": str(meta.get("exam_kind") or ""),
+                     "scores": scores,
+                     "avg": round(float(avg), 1)})
+    rows.sort(key=lambda r: (r["date"], r["exam_id"] or 0))
+
+    best = {}
+    for subject in subjects:
+        values = [r["scores"][subject] for r in rows if subject in r["scores"]]
+        if values:
+            best[subject] = max(values)
+
+    subject_avgs = {s: round(float(v), 1)
+                    for s, v in d.groupby("subject")["score"].mean().items()}
+    return {"subjects": subjects, "rows": rows, "best": best,
+            "subject_avgs": subject_avgs,
+            "overall": round(float(d["score"].mean()), 1)}
+
+
+def personal_best(grid: dict) -> dict | None:
+    """The single highest subject score in a test — the standout of the term."""
+    best: dict | None = None
+    for row in grid.get("rows", []):
+        for subject, value in row["scores"].items():
+            if best is None or value > best["score"]:
+                best = {"score": value, "subject": subject,
+                        "name": row.get("name") or "", "date": row["date"]}
+    return best
+
+
+def _stamp(value) -> str:
+    return value.strftime("%d %b %Y") if hasattr(value, "strftime") else str(value)
+
+
+def marks_grid_html(grid: dict) -> str:
+    """Marks table shared by the app view and the downloadable file."""
+    esc = html.escape
+    rows = grid.get("rows", [])
+    if not rows:
+        return '<p class="muted">No tests recorded in this scope.</p>'
+
+    subjects = grid["subjects"]
+    best = grid.get("best", {})
+    avgs = grid.get("subject_avgs", {})
+
+    head = "".join(f"<th>{esc(s)}</th>" for s in subjects)
+    body = []
+    for row in rows:
+        label = esc(row["name"]) or "Test"
+        kind = (f'<span class="mg-kind">{esc(row["kind"])}</span>'
+                if row.get("kind") else "")
+        cells = []
+        for subject in subjects:
+            value = row["scores"].get(subject)
+            if value is None:
+                cells.append('<td class="mg-num mg-empty">—</td>')
+            else:
+                css = "mg-num mg-best" if best.get(subject) == value else "mg-num"
+                cells.append(f'<td class="{css}">{value:.0f}</td>')
+        body.append(
+            "<tr>"
+            f'<td class="mg-date">{esc(_stamp(row["date"]))}</td>'
+            f'<td class="mg-name">{label}{kind}</td>'
+            + "".join(cells)
+            + f'<td class="mg-num mg-avg">{row["avg"]:.0f}</td>'
+            "</tr>")
+
+    foot = "".join(f'<td class="mg-num mg-grade">{grade(avgs.get(s))}</td>'
+                   for s in subjects)
+    overall = grid.get("overall")
+
+    return (
+        '<div class="mg-wrap"><table class="mg">'
+        '<thead><tr><th class="mg-date">Date</th><th class="mg-name">Test</th>'
+        f'{head}<th class="mg-num">Avg</th></tr></thead>'
+        f'<tbody>{"".join(body)}</tbody>'
+        '<tfoot><tr><td class="mg-date" colspan="2">Subject grade</td>'
+        f'{foot}<td class="mg-num mg-grade">{grade(overall)}</td></tr></tfoot>'
+        "</table></div>"
+    )
+
+
+def personal_best_html(best: dict | None) -> str:
+    """One-line highlight above the marks grid."""
+    if not best:
+        return ""
+    esc = html.escape
+    name = esc(best.get("name") or "Test")
+    return (
+        '<div class="pb-strip">'
+        '<span class="pb-tag">Personal best</span>'
+        f'<span class="pb-score">{best["score"]:.0f}%</span>'
+        f'<span class="pb-meta">{esc(best["subject"])} · {name} · '
+        f'{esc(_stamp(best["date"]))}</span>'
+        "</div>"
+    )
+
+
 def position_in_class(class_df: pd.DataFrame, student_id: int) -> tuple[int | None, int]:
     """(rank, class_size) by average score — highest average ranks first.
 
@@ -148,8 +298,8 @@ def build_html(*, student_name: str, class_level: int, batch: str,
                email: str | None, year_label: str, threshold: int,
                average: float | None, tests: int, rank: int | None,
                class_size: int, class_average: float | None,
-               subjects: list[dict], remark: str, figures_html: str,
-               generated_on: date | None = None) -> str:
+               grid: dict, subjects: list[dict], remark: str,
+               figures_html: str, generated_on: date | None = None) -> str:
     """Standalone score-card HTML: opens in any browser, prints to PDF."""
     esc = html.escape
     generated = (generated_on or date.today()).strftime("%d %b %Y")
@@ -161,11 +311,14 @@ def build_html(*, student_name: str, class_level: int, batch: str,
 
     kpis = "".join([
         kpi("Average", f"{average:.1f}%" if average is not None else "—"),
+        kpi("Grade", grade(grid.get("overall"))),
         kpi("Tests taken", str(tests)),
         kpi("Position", f"{rank} / {class_size}" if rank else "—"),
         kpi("Class average", f"{class_average:.1f}%" if class_average is not None else "—"),
     ])
 
+    marks_html = marks_grid_html(grid)
+    best_html = personal_best_html(personal_best(grid))
     subjects_html = subject_cards_html(subjects, threshold)
     remark_html = (f"<p class='remark-text'>{esc(remark)}</p>" if remark.strip()
                    else "<p class='muted'>No remarks yet.</p>")
@@ -202,7 +355,7 @@ def build_html(*, student_name: str, class_level: int, batch: str,
   header .pill {{ display:inline-block; margin-top:9px; padding:3px 11px;
                   border-radius:999px; background:rgba(255,255,255,.16);
                   border:1px solid rgba(255,255,255,.28); font-size:12px; }}
-  .kpis {{ display:grid; grid-template-columns:repeat(4,1fr); gap:11px;
+  .kpis {{ display:grid; grid-template-columns:repeat(5,1fr); gap:11px;
            padding:20px 28px 6px; }}
   .kpi {{ background:#fff; border:1px solid var(--line); border-top:3px solid var(--gold);
           border-radius:11px; padding:11px 12px; text-align:center; }}
@@ -214,6 +367,33 @@ def build_html(*, student_name: str, class_level: int, batch: str,
   h2 {{ font-size:12.5px; text-transform:uppercase; letter-spacing:.9px;
         color:var(--muted); margin:20px 0 10px; font-weight:700;
         border-left:3px solid var(--gold); padding-left:10px; }}
+  .mg-wrap {{ border:1px solid var(--line); border-radius:12px; overflow:auto; }}
+  .mg {{ width:100%; border-collapse:collapse; font-size:14px; background:#fff; }}
+  .mg th, .mg td {{ padding:9px 12px; border-bottom:1px solid var(--line);
+                    text-align:left; }}
+  .mg thead th {{ background:var(--soft); font-size:11px; text-transform:uppercase;
+                  letter-spacing:.6px; color:var(--muted); font-weight:700; }}
+  .mg .mg-num {{ text-align:right; font-variant-numeric:tabular-nums; }}
+  .mg .mg-date {{ color:var(--muted); font-size:13px; white-space:nowrap; }}
+  .mg .mg-name {{ font-weight:600; }}
+  .mg-kind {{ display:inline-block; margin-left:7px; padding:1px 7px;
+              border-radius:999px; background:var(--soft); border:1px solid var(--line);
+              color:var(--muted); font-size:10.5px; font-weight:600; }}
+  .mg-best {{ background:#FDF6E3; color:#8A6508; font-weight:700; }}
+  .mg-avg {{ font-weight:700; color:var(--navy); }}
+  .mg-empty {{ color:var(--muted); }}
+  .mg tfoot td {{ background:var(--soft); font-weight:700; border-bottom:none;
+                  border-top:2px solid var(--navy); }}
+  .mg tfoot .mg-grade {{ color:var(--navy); font-size:15px; }}
+  .pb-strip {{ display:flex; align-items:center; gap:11px; flex-wrap:wrap;
+               margin-top:12px; padding:11px 15px; border:1px solid var(--line);
+               border-left:3px solid var(--gold); border-radius:10px;
+               background:var(--soft); }}
+  .pb-tag {{ font-size:10.5px; font-weight:700; letter-spacing:.8px;
+             text-transform:uppercase; color:var(--muted); }}
+  .pb-score {{ font-size:22px; font-weight:700; color:var(--gold);
+               font-variant-numeric:tabular-nums; }}
+  .pb-meta {{ color:var(--muted); font-size:13.5px; }}
   .chart {{ border:1px solid var(--line); border-radius:12px; padding:6px; }}
   .subj-card {{ border:1px solid var(--line); border-radius:12px; overflow:hidden;
                 margin-bottom:12px; background:#fff; }}
@@ -223,7 +403,7 @@ def build_html(*, student_name: str, class_level: int, batch: str,
   .subj-name {{ font-weight:650; font-size:14.5px; letter-spacing:.2px; }}
   .subj-avg {{ font-weight:700; font-size:13.5px; white-space:nowrap;
                font-variant-numeric:tabular-nums; background:var(--gold);
-               color:#fff; padding:3px 10px; border-radius:999px; }}
+               color:#16142B; padding:3px 10px; border-radius:999px; }}
   .topic-row {{ display:flex; align-items:center; gap:12px; padding:10px 15px;
                 border-top:1px solid var(--line); font-size:14px; }}
   .topic-name {{ flex:1; color:var(--ink); }}
@@ -244,7 +424,9 @@ def build_html(*, student_name: str, class_level: int, batch: str,
             border-top:1px solid var(--line); margin-top:10px; }}
   @media (max-width:700px) {{
     .kpis {{ grid-template-columns:1fr 1fr; }}
+    .kpis > :last-child {{ grid-column:span 2; }}
     .topic-row {{ flex-wrap:wrap; gap:7px; }}
+    .mg th, .mg td {{ padding:8px 9px; font-size:13px; }}
   }}
   @media print {{
     body {{ padding:0; background:#fff; }}
@@ -263,6 +445,11 @@ def build_html(*, student_name: str, class_level: int, batch: str,
     <div class="pill">{pill}</div>
   </header>
   <div class="kpis">{kpis}</div>
+  <section>
+    <h2>Marks — every test this year</h2>
+    {marks_html}
+    {best_html}
+  </section>
   <section>
     <h2>Test progress</h2>
     {chart_html}

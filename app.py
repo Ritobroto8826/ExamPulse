@@ -1540,17 +1540,28 @@ def render_report_cards(df: pd.DataFrame) -> None:
                      if not class_df.empty else None)
     tests = int(sdf["exam_id"].nunique()) if not sdf.empty else 0
     focus = report_card.focus_chapters(sdf, threshold)
+    grid = report_card.marks_grid(sdf)
 
     st.markdown(card_head(
         f"{student['name']} · {class_label(student['class_level'])} · {student['batch']}",
         f"{year} · mastery threshold {threshold}% · "
         f"{'offline · no sign-in' if not student.get('email') else student['email']}",
     ), unsafe_allow_html=True)
-    k1, k2, k3, k4 = st.columns(4)
+    k1, k2, k3, k4, k5 = st.columns(5)
     k1.metric("Average", f"{average}%" if average is not None else "—")
-    k2.metric("Tests taken", tests)
-    k3.metric("Position", f"{rank} / {class_size}" if rank else "—")
-    k4.metric("Class average", f"{class_average}%" if class_average else "—")
+    k2.metric("Grade", report_card.grade(grid["overall"]))
+    k3.metric("Tests taken", tests)
+    k4.metric("Position", f"{rank} / {class_size}" if rank else "—")
+    k5.metric("Class average", f"{class_average}%" if class_average else "—")
+
+    st.markdown(card_head(
+        "Marks",
+        "Every test this year · best score per subject highlighted in gold",
+    ), unsafe_allow_html=True)
+    st.markdown(report_card.marks_grid_html(grid), unsafe_allow_html=True)
+    best_html = report_card.personal_best_html(report_card.personal_best(grid))
+    if best_html:
+        st.markdown(best_html, unsafe_allow_html=True)
 
     figs = []
     if sdf.empty:
@@ -1572,10 +1583,7 @@ def render_report_cards(df: pd.DataFrame) -> None:
         "Topics to focus on",
         f"Below {threshold}% average, grouped by subject · weakest subject first",
     ), unsafe_allow_html=True)
-    subject_avgs = ({str(k): float(v) for k, v in
-                     sdf.groupby("subject")["score"].mean().items()}
-                    if not sdf.empty else {})
-    blocks = report_card.group_by_subject(focus, subject_avgs)
+    blocks = report_card.group_by_subject(focus, grid["subject_avgs"])
     if blocks:
         st.markdown(report_card.subject_cards_html(blocks, threshold),
                     unsafe_allow_html=True)
@@ -1629,6 +1637,7 @@ def render_report_cards(df: pd.DataFrame) -> None:
         rank=rank,
         class_size=class_size,
         class_average=class_average,
+        grid=grid,
         subjects=blocks,
         remark=(st.session_state.get("rc_remark") or ""),
         figures_html=report_card.figures_to_html(figs),

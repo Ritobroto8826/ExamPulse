@@ -69,6 +69,11 @@ class ReportCardsPageTest(unittest.TestCase):
             self.assertIn("subj-avg", blob)
             self.assertIn("chip-work", blob)
             self.assertNotIn("Not yet tested", blob)
+            # Marks grid: every test, gold best cell, grade footer, personal best.
+            self.assertIn("mg-wrap", blob)
+            self.assertIn("mg-best", blob)
+            self.assertIn("Subject grade", blob)
+            self.assertIn("Personal best", blob)
             # Save a remark through the real widget → fake RPC → fake store.
             at.text_area(key="rc_remark").set_value("Solid effort this term.")
             at.button(key="rc_save").click().run()
